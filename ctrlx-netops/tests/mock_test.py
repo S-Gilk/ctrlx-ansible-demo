@@ -202,6 +202,14 @@ del CALLS[:]
 s, r = run(**DESIRED)
 check('second run is idempotent (changed=false, no PUT)', s == 'ok' and not r['changed'] and puts() == [])
 
+# Real ctrlX OS drops dhcp4=false and an empty gateway from the stored config
+cfg = STATE['config']['XF11']
+cfg.pop('dhcp4', None)
+cfg.pop('gateway4', None)
+del CALLS[:]
+s, r = run(**DESIRED)
+check('omitted dhcp4/gateway4 on device = false/"" (no drift)', s == 'ok' and not r['changed'] and puts() == [])
+
 STATE['config']['XF11']['mtu'] = 1400  # manual change on the device
 s, r = run(check=True, **DESIRED)
 check('drift detected after manual MTU change', r['changed'] and r['drift'] == {'mtu': {'actual': 1400, 'desired': 1500}})

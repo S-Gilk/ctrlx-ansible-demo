@@ -109,7 +109,7 @@
 # --- Show the live state of the PC (read-only, skipped in check mode)
 - name: Read live state from the PC
   ansible.windows.win_shell: |
-    $names = @({{ groups.get('ctrlx', []) | map('replace', '_', '-') | map('regex_replace', '^(.*)$', "'\\1'") | join(', ') }})
+    $names = @({{ groups.get('ctrlx', []) | map('replace', '_', '-') | map('to_json') | join(', ') }})
     foreach ($n in $names) {
       $line = Select-String -Path "$env:windir\System32\drivers\etc\hosts" -Pattern "\s$n(\s|$)" | Select-Object -First 1
       $ping = Test-Connection -ComputerName $n -Count 1 -Quiet

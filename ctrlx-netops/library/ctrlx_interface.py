@@ -174,10 +174,14 @@ class CtrlxClient(object):
 
 
 def normalize(key, value):
+    # ctrlX OS leaves unset keys out of the configuration it returns (they come
+    # back as null): "dhcp4 not set" means DHCP off, "no gateway4" means no gateway.
     if key == 'ipv4Address':
         return sorted(value or [])
     if key == 'gateway4':
         return value or ''
+    if key == 'dhcp4':
+        return bool(value)
     return value
 
 
@@ -233,7 +237,8 @@ def main():
     cfg_path = '%s/interfaces/%s/configuration' % (NM_BASE, iface)
     current = client.request('GET', cfg_path) or {}
 
-    before = dict((k, current.get(k)) for k in desired)
+    # normalized, so the diff only shows real differences (not null vs false)
+    before = dict((k, normalize(k, current.get(k))) for k in desired)
     drift = {}
     for key, want in desired.items():
         have = current.get(key)
