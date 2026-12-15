@@ -1,61 +1,118 @@
 ---
-# Windows engineering PC: reach the cell network through the Pi gateway.
+# Windows engineering PC. Everything uses the management network: the PC
+# reaches each CORE on its management IP (ctrlx_host in inventory.yml).
 # Used by windows_client.yml and compliance.yml; check-mode safe.
+#
+# Visible from any browser on the network: http://<pc-ip>/  (status page)
 
-- name: Route {{ cell_subnet }} via the Pi gateway {{ pi_mgmt_ip }}
-  community.windows.win_route:
-    destination: "{{ cell_subnet }}"
-    gateway: "{{ pi_mgmt_ip }}"
-    metric: 1
-    state: present
-  register: r_route
-
-- name: Name the cell devices in the hosts file
+# --- Name resolution and firewall for the ctrlX COREs
+- name: Name the ctrlX COREs in the hosts file
   community.windows.win_hosts:
     state: present
-    canonical_name: "{{ item.name }}"
-    ip_address: "{{ item.ip }}"
-  loop: "{{ cell_hosts }}"
-  loop_control:
-    label: "{{ item.name }}"
+    canonical_name: "{{ item | replace('_', '-') }}"
+    ip_address: "{{ hostvars[item].ctrlx_host.split(':')[0] }}"
+  loop: "{{ groups.get('ctrlx', []) }}"
   register: r_hosts
 
-- name: Desktop shortcut to each cell device's web UI
-  ansible.windows.win_copy:
-    dest: 'C:\Users\Public\Desktop\{{ item.name }}.url'
-    content: |
-      [InternetShortcut]
-      URL=https://{{ item.name }}/
-  loop: "{{ cell_hosts }}"
-  loop_control:
-    label: "{{ item.name }}"
-  register: r_links
+- name: Firewall - allow ping from the ctrlX COREs
+  community.windows.win_firewall_rule:
+    name: Ansible - ICMP from ctrlX COREs
+    direction: in
+    action: allow
+    protocol: icmpv4
+    icmp_type_code: ["8:*"]
+    remoteip: "{{ groups.get('ctrlx', []) | map('extract', hostvars, 'ctrlx_host') | map('regex_replace', ':.*$', '') | join(',') }}"
+    profiles: [domain, private, public]
+    enabled: true
+    state: present
+  register: r_fw_ping
 
-- name: Verify the cell is reachable through the gateway (HTTPS)
+# --- Status page (IIS)
+- name: Install IIS web server (first run takes a few minutes)
+  ansible.windows.win_optional_feature:
+    name:
+      - IIS-WebServerRole
+      - IIS-WebServer
+      - IIS-CommonHttpFeatures
+      - IIS-StaticContent
+      - IIS-DefaultDocument
+      - IIS-HttpErrors
+    include_parent: true
+    state: present
+  register: r_iis
+
+- name: Warn if Windows wants a reboot after installing IIS
+  ansible.builtin.debug:
+    msg: "Windows reports a reboot is required to finish installing IIS - reboot the PC, then run again."
+  when: r_iis.reboot_required | default(false)
+
+- name: Web server service running and starting at boot
+  ansible.windows.win_service:
+    name: W3SVC
+    state: started
+    start_mode: auto
+  register: r_w3svc
+  # in check mode on a PC without IIS yet the service does not exist (already flagged above)
+  when: not (ansible_check_mode and r_iis is changed)
+
+- name: Firewall - allow the status page (HTTP 80) from the local subnet
+  community.windows.win_firewall_rule:
+    name: Ansible - HTTP status page
+    direction: in
+    action: allow
+    protocol: tcp
+    localport: "80"
+    remoteip: localsubnet
+    profiles: [domain, private, public]
+    enabled: true
+    state: present
+  register: r_fw_http
+
+- name: Deploy status page generated from the repo
+  ansible.windows.win_template:
+    src: templates/eng_pc_status.html.j2
+    dest: C:\inetpub\wwwroot\index.html
+  register: r_page
+  when: not (ansible_check_mode and r_iis is changed)
+
+# --- Show the live state of the PC (read-only, skipped in check mode)
+- name: Read live state from the PC
   ansible.windows.win_shell: |
-    (Test-NetConnection -ComputerName {{ item.name }} -Port 443 -WarningAction SilentlyContinue).TcpTestSucceeded
-  loop: "{{ cell_hosts }}"
-  loop_control:
-    label: "{{ item.name }}"
-  register: r_reach
+    $names = @({{ groups.get('ctrlx', []) | map('replace', '_', '-') | map('regex_replace', '^(.*)$', "'\\1'") | join(', ') }})
+    foreach ($n in $names) {
+      $line = Select-String -Path "$env:windir\System32\drivers\etc\hosts" -Pattern "\s$n(\s|$)" | Select-Object -First 1
+      $ping = Test-Connection -ComputerName $n -Count 1 -Quiet
+      "{0,-12} hosts file: {1,-28} ping: {2}" -f $n, $(if ($line) { $line.Line.Trim() } else { 'MISSING' }), $(if ($ping) { 'OK' } else { 'no reply' })
+    }
+    foreach ($r in 'Ansible - ICMP from ctrlX COREs', 'Ansible - HTTP status page') {
+      $rule = Get-NetFirewallRule -DisplayName $r -ErrorAction SilentlyContinue
+      "{0,-34} {1}" -f "firewall '$r':", $(if ($rule) { "enabled=$($rule.Enabled)" } else { 'MISSING' })
+    }
+    $svc = Get-Service W3SVC -ErrorAction SilentlyContinue
+    "{0,-34} {1}" -f 'web server (W3SVC):', $(if ($svc) { $svc.Status } else { 'not installed' })
+  register: r_state
   changed_when: false
   failed_when: false
   when: not ansible_check_mode
 
-- name: Reachability result
+- name: Live state of {{ inventory_hostname }}
   ansible.builtin.debug:
-    msg: "{{ item.item.name }}: {{ 'reachable' if 'True' in item.stdout else 'NOT reachable' }}"
-  loop: "{{ r_reach.results | default([]) | selectattr('stdout', 'defined') | list }}"
-  loop_control:
-    label: "{{ item.item.name }}"
+    msg: "{{ r_state.stdout_lines + ['', 'Status page: http://' ~ ansible_host ~ '/'] }}"
+  when: r_state.stdout_lines is defined
 
 # --- Result for the compliance report
 - name: Record compliance checks
   ansible.builtin.set_fact:
     compliance_checks:
-      - check: "Route {{ cell_subnet }} via {{ pi_mgmt_ip }}"
-        drift: "{{ r_route is changed }}"
-      - check: "Hosts file entries for cell devices"
+      - check: "Hosts file entries for ctrlX COREs"
         drift: "{{ r_hosts is changed }}"
-      - check: "Desktop shortcuts to cell devices"
-        drift: "{{ r_links is changed }}"
+      - check: "Firewall rule: ping from ctrlX COREs"
+        drift: "{{ r_fw_ping is changed }}"
+      - check: "IIS web server installed"
+        drift: "{{ r_iis is changed }}"
+      - check: "Web server service running"
+        drift: "{{ (r_w3svc is changed) or (r_iis is changed) }}"
+      - check: "Firewall rule: status page (HTTP 80)"
+        drift: "{{ r_fw_http is changed }}"
+      - check: "Status page content matches repo"
+        drift: "{{ (r_page is changed) or (r_iis is changed) }}"

@@ -66,22 +66,31 @@ Serve the report so the audience can watch it (auto-refreshes every 15 s):
 For a CI or cron check, use `ansible-playbook compliance.yml -e fail_on_drift=true`
 (non-zero exit code on drift).
 
-## Extension: Pi gateway + Windows engineering PC
+## Windows engineering PC
 
-One repo, three kinds of device: ctrlX OS (REST API), Linux (the Pi) and Windows (WinRM).
+One repo, two kinds of device: ctrlX OS (REST API) and Windows (WinRM). Everything
+uses the management network; the PC reaches each CORE on its management IP.
 
-```
-Windows PC ──(office network)── Raspberry Pi ──(cell 10.10.1.0/24)── CORE A cell port
-  route + hosts file              gateway + firewall                  10.10.1.11
-```
+On the PC, Ansible sets up:
+- hosts file entries for every CORE in the `ctrlx` group (`core_a` → `core-a` → management IP)
+- a firewall rule that lets the COREs ping the PC
+- the IIS web server with a **status page** generated from the repo, plus a firewall rule for it
+
+**The status page is the visible part of the demo:** open `http://<eng-pc-ip>/` in a browser
+on any PC in the network. It shows the COREs (with links to their web UI), the applied settings
+and the Git version of the desired state, and it refreshes itself every 10 s.
+
+At the end of every run, Ansible also prints the PC's live state: hosts entries, ping to each
+CORE, firewall rules and web server status.
 
 | File | Purpose |
 |---|---|
-| `group_vars/all.yml` | Cell subnet, Pi addresses, device names: **set `pi_mgmt_ip`** |
-| `tasks/pi_gateway.yml` + `pi_gateway.yml` | Pi: second IP `10.10.1.1/24`, IP forwarding, no ICMP redirects, `/etc/hosts`, nftables firewall (only the Windows PC may enter the cell) |
-| `tasks/windows_client.yml` + `windows_client.yml` | Windows: route to the cell via the Pi, hosts entry `core-a.cell1`, desktop shortcut, reachability test |
+| `tasks/windows_client.yml` + `windows_client.yml` | The Windows configuration above |
+| `templates/eng_pc_status.html.j2` | The status page |
+| `group_vars/windows.yml` | WinRM settings + **status page title, colour and note** |
+| `host_vars/eng_pc.yml` | Login for the PC (user `ansible`, vault-encrypted password) |
 | `windows/Enable-AnsibleWinRM.ps1` | One-time WinRM setup on the Windows PC |
-| `site.yml` | Runs everything in order |
+| `site.yml` | Runs ctrlX, then Windows |
 
 ### One-time setup
 
@@ -89,30 +98,44 @@ Windows PC ──(office network)── Raspberry Pi ──(cell 10.10.1.0/24)�
    admin user `ansible` and prints the PC's IP.
 2. **Ansible machine**: `sudo apt install -y python3-winrm`. If you have plain ansible-core,
    also run `ansible-galaxy collection install -r requirements.yml`.
-3. `inventory.yml`: set the Windows PC IP (`eng_pc`). `group_vars/all.yml`: set `pi_mgmt_ip`.
-4. Windows password: `export ENG_PC_PASSWORD='...'`, or put a vault string in `host_vars/eng_pc.yml`.
-5. Test the connection: `ansible windows -m ansible.windows.win_ping`.
-6. Make sure the CORE's cell port is cabled to the same switch as the Pi's `eth0`.
+3. `inventory.yml`: set the Windows PC IP (`eng_pc`).
+4. Windows password: `ansible-vault encrypt_string --prompt --name ansible_password`, then paste
+   the output into `host_vars/eng_pc.yml`.
+5. Test the connection: `ansible windows -m ansible.windows.win_ping --ask-vault-pass`.
+6. **Run `site.yml` once before the demo.** Installing IIS the first time takes a few minutes.
 
-### Demo additions
+### Demo
+
+Have the status page open in the browser.
 
 ```bash
-ansible-playbook site.yml --check --diff     # dry run across all device types
-ansible-playbook site.yml --diff             # apply; the last task shows "core-a.cell1: reachable"
-ansible-playbook compliance.yml              # report now lists Pi + Windows checks too
+ansible-playbook site.yml --check --diff --ask-vault-pass   # dry run on ctrlX + Windows
+ansible-playbook site.yml --diff --ask-vault-pass           # apply; ends with the PC's live state
+ansible-playbook site.yml --ask-vault-pass                  # run again: changed=0 everywhere
 ```
 
-On the Windows PC, double-click the new **core-a.cell1** desktop shortcut. The ctrlX web UI
-opens through the Pi gateway.
+**Change as code:** in `group_vars/windows.yml`, change `status_page_color` (for example to
+`"#00884a"`) and `status_page_title`. Commit, then run
+`ansible-playbook windows_client.yml --diff --ask-vault-pass`. Within 10 seconds the page in
+the browser changes.
 
-Drift ideas for the audience:
-- **Pi:** `sudo nft delete table inet cell_gateway` turns off the firewall, and compliance flags "Firewall table loaded".
-- **Windows:** `route delete 10.10.1.0` removes the route, and compliance flags "Route ...".
-- Then run `ansible-playbook site.yml` and everything is green again.
+**Drift and compliance:**
 
-This is a logical segmentation on one flat switch. The CORE answers the PC directly over
-its management port, and that's fine for the demo. In production the cell would be a
-separate physical network or VLAN.
+```bash
+ansible-playbook make_drift.yml --ask-vault-pass       # CORE A MTU 1400, PC web server stopped
+                                                       # -> status page in the browser goes down
+ansible-playbook compliance.yml --ask-vault-pass       # report: CORE A + PC red
+ansible-playbook site.yml --ask-vault-pass             # fixes both, status page comes back
+ansible-playbook compliance.yml --ask-vault-pass       # all green
+```
+
+Use `--tags ctrlx` or `--tags windows` with `make_drift.yml` to break just one device.
+
+### Optional: Raspberry Pi as cell gateway
+
+`pi_gateway.yml` (with `tasks/pi_gateway.yml`, `group_vars/all.yml`) turns the Pi into a gateway
+into a separate cell network `10.10.1.0/24`, with nftables firewall rules. It isn't part of
+`site.yml` or `compliance.yml`. Run it on its own if you want a Linux device in the demo.
 
 ## How the module talks to ctrlX OS
 

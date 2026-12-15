@@ -1,12 +1,10 @@
 ---
-# Everything, in order: ctrlX cell ports -> Pi gateway -> Windows PC.
+# Everything, in order: ctrlX OS devices, then the Windows engineering PC.
 #   ansible-playbook site.yml --diff
 #   ansible-playbook site.yml --check --diff      (dry run)
+# (pi_gateway.yml is an optional extra and not part of this run.)
 - name: ctrlX OS devices
   ansible.builtin.import_playbook: configure.yml
-
-- name: Raspberry Pi gateway
-  ansible.builtin.import_playbook: pi_gateway.yml
 
 - name: Windows engineering PC
   ansible.builtin.import_playbook: windows_client.yml

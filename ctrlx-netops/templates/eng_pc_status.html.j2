@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="refresh" content="10">
+<title>{{ status_page_title }}</title>
+<style>
+  body { margin: 0; font-family: "Segoe UI", system-ui, sans-serif; background: #f4f5f7; color: #1d2430; }
+  header { background: {{ status_page_color }}; color: #fff; padding: 2rem 3rem; }
+  header h1 { margin: 0; font-size: 2.2rem; }
+  header p { margin: .4rem 0 0; opacity: .9; font-size: 1.1rem; }
+  main { padding: 2rem 3rem; max-width: 70rem; }
+  section { background: #fff; border-radius: 8px; box-shadow: 0 1px 3px rgba(0,0,0,.08); padding: 1.2rem 1.6rem; margin-bottom: 1.4rem; }
+  h2 { margin: 0 0 .8rem; font-size: 1.2rem; }
+  table { border-collapse: collapse; width: 100%; }
+  th, td { text-align: left; padding: .5rem .8rem; border-bottom: 1px solid #e6e8eb; }
+  th { color: #5b6573; font-weight: 600; }
+  code { background: #f0f1f4; padding: 0 .35rem; border-radius: 4px; }
+  a { color: {{ status_page_color }}; font-weight: 600; }
+  footer { color: #5b6573; padding: 0 3rem 2rem; font-size: .9rem; }
+</style>
+</head>
+<body>
+<header>
+  <h1>{{ status_page_title }}</h1>
+  <p>{{ status_page_note }}</p>
+</header>
+<main>
+  <section>
+    <h2>ctrlX CORE devices this PC is set up for</h2>
+    <table>
+      <tr><th>Name (hosts file)</th><th>Management IP</th><th>Web UI</th></tr>
+{% for h in groups.get('ctrlx', []) %}
+      <tr>
+        <td><code>{{ h | replace('_', '-') }}</code></td>
+        <td>{{ hostvars[h].ctrlx_host.split(':')[0] }}</td>
+        <td><a href="https://{{ hostvars[h].ctrlx_host }}/" target="_blank">open</a></td>
+      </tr>
+{% endfor %}
+    </table>
+  </section>
+  <section>
+    <h2>Configuration applied by Ansible on {{ inventory_hostname }}</h2>
+    <table>
+      <tr><th>Setting</th><th>Value</th></tr>
+      <tr><td>Hosts file entries</td><td>{% for h in groups.get('ctrlx', []) %}<code>{{ h | replace('_', '-') }}</code> {% endfor %}</td></tr>
+      <tr><td>Firewall: ping from ctrlX COREs</td><td>allowed</td></tr>
+      <tr><td>Firewall: this status page (HTTP 80)</td><td>allowed from local subnet</td></tr>
+      <tr><td>Web server</td><td>IIS, service W3SVC running</td></tr>
+    </table>
+  </section>
+</main>
+<footer>
+  Generated from the Git repository by Ansible &middot; desired-state version
+  <code>{{ lookup('ansible.builtin.pipe', 'git -C "' ~ playbook_dir ~ '" rev-parse --short HEAD 2>/dev/null') | default('unknown', true) }}</code>
+  &middot; page refreshes every 10 s
+</footer>
+</body>
+</html>
