@@ -6,12 +6,43 @@
 # Visible from any browser on the network: http://<pc-ip>/  (status page)
 
 # --- Name resolution and firewall for the ctrlX COREs
+# (Plain PowerShell instead of community.windows.win_hosts, which failed with
+#  "Stream was not readable" on this PC.) Idempotent and check-mode aware.
 - name: Name the ctrlX COREs in the hosts file
-  community.windows.win_hosts:
-    state: present
-    canonical_name: "{{ item | replace('_', '-') }}"
-    ip_address: "{{ hostvars[item].ctrlx_host.split(':')[0] }}"
-  loop: "{{ groups.get('ctrlx', []) }}"
+  ansible.windows.win_powershell:
+    script: |
+      [CmdletBinding(SupportsShouldProcess)]
+      param()
+      $ErrorActionPreference = 'Stop'
+      $path = "$env:windir\System32\drivers\etc\hosts"
+      $want = @(
+      {% for h in groups.get('ctrlx', []) %}
+        @{ Name = '{{ h | replace("_", "-") }}'; IP = '{{ hostvars[h].ctrlx_host.split(":")[0] }}' }
+      {% endfor %}
+      )
+
+      $lines = New-Object 'System.Collections.Generic.List[string]'
+      $content = Get-Content -LiteralPath $path
+      if ($content) { $lines.AddRange([string[]]@($content)) }
+
+      $changed = $false
+      foreach ($e in $want) {
+        $desired = "{0}`t{1}`t# managed by Ansible" -f $e.IP, $e.Name
+        $pattern = '^\s*[0-9A-Fa-f.:]+\s+' + [regex]::Escape($e.Name) + '(\s|$)'
+        $idx = @(for ($i = 0; $i -lt $lines.Count; $i++) { if ($lines[$i] -match $pattern) { $i } })
+        if ($idx.Count -eq 1 -and $lines[$idx[0]] -eq $desired) { continue }
+        foreach ($i in ($idx | Sort-Object -Descending)) { $lines.RemoveAt($i) }
+        $lines.Add($desired)
+        $changed = $true
+        "set: $desired"
+      }
+
+      if ($changed -and $PSCmdlet.ShouldProcess($path, 'Update hosts file entries')) {
+        $attr = (Get-Item -LiteralPath $path).Attributes
+        if ($attr -band [IO.FileAttributes]::ReadOnly) { throw "The hosts file is read-only: $path" }
+        Set-Content -LiteralPath $path -Value $lines -Encoding ASCII
+      }
+      $Ansible.Changed = $changed
   register: r_hosts
 
 - name: Firewall - allow ping from the ctrlX COREs
