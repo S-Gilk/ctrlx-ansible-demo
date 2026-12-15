@@ -14,7 +14,7 @@ Network-as-code for ctrlX CORE devices: desired interface state lives in
 | `discover.yml` | Lists interface names + addresses per device (run first) |
 | `configure.yml` | Apply desired state / remediate drift |
 | `compliance.yml` | Read-only drift check, writes `reports/compliance-report.html` |
-| `make_drift.yml` | Demo helper: changes MTU on CORE A behind Ansible's back |
+| `make_drift.yml` | Demo helper: changes the cell port IP on CORE A behind Ansible's back |
 | `tests/mock_test.py` | Offline test against a mock ctrlX API (`python tests/mock_test.py`) |
 
 ## Setup (Raspberry Pi = Ansible controller)
@@ -52,7 +52,8 @@ ansible-playbook configure.yml
 # 4. Compliance: all green
 ansible-playbook compliance.yml        # open reports/compliance-report.html
 
-# 5. Drift: change the MTU/IP in the ctrlX web UI (or: ansible-playbook make_drift.yml)
+# 5. Drift: change the cell port IP in the ctrlX web UI (or: ansible-playbook make_drift.yml)
+#    (not the MTU: on ctrlX OS an MTU change only takes effect after a restart)
 ansible-playbook compliance.yml        # CORE A turns red, shows actual vs desired
 
 # 6. Remediate
@@ -122,7 +123,7 @@ the browser changes.
 **Drift and compliance:**
 
 ```bash
-ansible-playbook make_drift.yml --ask-vault-pass       # CORE A MTU 1400, PC web server stopped
+ansible-playbook make_drift.yml --ask-vault-pass       # CORE A cell port IP 10.10.1.99, PC web server stopped
                                                        # -> status page in the browser goes down
 ansible-playbook compliance.yml --ask-vault-pass       # report: CORE A + PC red
 ansible-playbook site.yml --ask-vault-pass             # fixes both, status page comes back

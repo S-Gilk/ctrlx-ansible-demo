@@ -216,6 +216,13 @@ check('drift detected after manual MTU change', r['changed'] and r['drift'] == {
 s, r = run(**DESIRED)
 check('remediation restores MTU', STATE['config']['XF11']['mtu'] == 1500)
 
+STATE['config']['XF11']['ipv4Address'] = ['10.10.1.99/24']  # make_drift.yml
+s, r = run(check=True, **DESIRED)
+check('drift detected after IP change',
+      r['changed'] and r['drift'] == {'ipv4Address': {'actual': ['10.10.1.99/24'], 'desired': ['10.10.1.11/24']}})
+s, r = run(**DESIRED)
+check('remediation restores IP', STATE['config']['XF11']['ipv4Address'] == ['10.10.1.11/24'])
+
 reset_state()
 s, r = run(name='XF10', ipv4_address=['10.0.0.5/24'])
 check('refuses to re-IP the management interface', s == 'failed' and 'management' in r['msg'] and puts() == [])

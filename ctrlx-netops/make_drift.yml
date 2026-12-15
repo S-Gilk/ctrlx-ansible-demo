@@ -1,6 +1,6 @@
 ---
 # Demo helper: simulate unauthorised manual changes ("drift").
-#   ansible-playbook make_drift.yml --tags ctrlx     CORE A: MTU set to 1400 (IPs untouched)
+#   ansible-playbook make_drift.yml --tags ctrlx     CORE A: cell port gets the wrong IP (10.10.1.99)
 #   ansible-playbook make_drift.yml --tags windows   Eng PC: web server stopped -> status page goes down
 #   ansible-playbook make_drift.yml                  both
 # Then: compliance.yml (red) -> site.yml (fixes it) -> compliance.yml (green).
@@ -8,15 +8,20 @@
   hosts: core_a
   gather_facts: false
   tags: [ctrlx]
+  vars:
+    # IP instead of MTU: an MTU change on ctrlX OS only takes effect after a restart.
+    # Only the cell port (ctrlx_interfaces[0]) changes; the management port is never touched.
+    drift_ipv4_address: 10.10.1.99/24
   tasks:
-    - name: Change MTU behind Ansible's back
+    - name: Change the cell port IP behind Ansible's back
       ctrlx_interface:
         host: "{{ ctrlx_host }}"
         username: "{{ ctrlx_user }}"
         password: "{{ ctrlx_password }}"
         validate_certs: "{{ ctrlx_validate_certs }}"
         name: "{{ ctrlx_interfaces[0].name }}"
-        mtu: 1400
+        ipv4_address:
+          - "{{ drift_ipv4_address }}"
 
 - name: Introduce configuration drift on the Windows PC
   hosts: windows
