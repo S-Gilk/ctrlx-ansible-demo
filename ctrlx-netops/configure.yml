@@ -1,0 +1,25 @@
+---
+# Push the desired interface state (host_vars/*.yml) to every ctrlX device.
+# Idempotent: a second run reports "ok" everywhere. Also used to remediate drift.
+#   ansible-playbook configure.yml --diff
+#   ansible-playbook configure.yml --check --diff     (dry run)
+- name: Configure ctrlX OS network interfaces
+  hosts: ctrlx
+  gather_facts: false
+  module_defaults:
+    ctrlx_interface:
+      host: "{{ ctrlx_host }}"
+      username: "{{ ctrlx_user }}"
+      password: "{{ ctrlx_password }}"
+      validate_certs: "{{ ctrlx_validate_certs }}"
+  tasks:
+    - name: Apply interface configuration
+      ctrlx_interface:
+        name: "{{ item.name }}"
+        dhcp4: "{{ item.dhcp4 | default(omit) }}"
+        ipv4_address: "{{ item.ipv4_address | default(omit) }}"
+        gateway4: "{{ item.gateway4 | default(omit) }}"
+        mtu: "{{ item.mtu | default(omit) }}"
+      loop: "{{ ctrlx_interfaces }}"
+      loop_control:
+        label: "{{ item.name }}"

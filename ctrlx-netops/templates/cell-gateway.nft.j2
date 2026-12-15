@@ -1,0 +1,27 @@
+#!/usr/sbin/nft -f
+# {{ ansible_managed | default('Managed by Ansible') }} - do not edit by hand.
+# Cell gateway policy: only engineering PCs may open connections into {{ cell_subnet }}.
+# Uses its own table, so other firewall rules on the Pi are left alone.
+
+table inet cell_gateway
+delete table inet cell_gateway
+
+table inet cell_gateway {
+{% if engineering_pcs %}
+  set engineering_pcs {
+    type ipv4_addr
+    elements = { {{ engineering_pcs | join(', ') }} }
+  }
+
+{% endif %}
+  chain forward {
+    type filter hook forward priority filter; policy accept;
+
+    ct state established,related accept
+{% if engineering_pcs %}
+    ip daddr {{ cell_subnet }} ip saddr @engineering_pcs counter accept comment "engineering PCs -> cell"
+{% endif %}
+    ip daddr {{ cell_subnet }} counter drop comment "everyone else -> cell"
+    ip saddr {{ cell_subnet }} ct state new counter drop comment "cell may not open connections out"
+  }
+}

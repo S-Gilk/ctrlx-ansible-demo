@@ -1,0 +1,16 @@
+# ctrlX OS devices. The modules run on the Ansible controller (connection: local)
+# and talk to each device over its REST API (HTTPS).
+all:
+  children:
+    ctrlx:
+      vars:
+        ansible_connection: local
+        ansible_python_interpreter: "{{ ansible_playbook_python }}"
+      hosts:
+        core_a:
+          ctrlx_host: 192.168.1.1        # <-- management IP of physical CORE A
+        core_b:
+          ctrlx_host: 192.168.1.2        # <-- management IP of physical CORE B
+        # Optional staging target: ctrlX CORE virtual (port-forwarding mode)
+        # core_virtual:
+        #   ctrlx_host: 127.0.0.1:8443

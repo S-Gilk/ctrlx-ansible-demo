@@ -1,0 +1,46 @@
+---
+# Step 0: list the interfaces and addresses each ctrlX device reports,
+# so you can fill in the real interface names in host_vars/.
+- name: Discover ctrlX OS network interfaces
+  hosts: ctrlx
+  gather_facts: false
+  tasks:
+    - name: Get API token
+      ansible.builtin.uri:
+        url: "https://{{ ctrlx_host }}/identity-manager/api/v2/auth/token"
+        method: POST
+        body_format: json
+        body:
+          name: "{{ ctrlx_user }}"
+          password: "{{ ctrlx_password }}"
+        validate_certs: "{{ ctrlx_validate_certs }}"
+        use_proxy: false
+        status_code: [200, 201]
+      register: token
+      no_log: true
+
+    - name: List interfaces
+      ansible.builtin.uri:
+        url: "https://{{ ctrlx_host }}/network-manager/api/v1/interfaces"
+        headers:
+          Authorization: "Bearer {{ token.json.access_token }}"
+        validate_certs: "{{ ctrlx_validate_certs }}"
+        use_proxy: false
+      register: interfaces
+
+    - name: List addresses
+      ansible.builtin.uri:
+        url: "https://{{ ctrlx_host }}/network-manager/api/v1/addresses"
+        headers:
+          Authorization: "Bearer {{ token.json.access_token }}"
+        validate_certs: "{{ ctrlx_validate_certs }}"
+        use_proxy: false
+      register: addresses
+
+    - name: Show interfaces
+      ansible.builtin.debug:
+        msg: "{{ interfaces.json | map(attribute='name') | list }}"
+
+    - name: Show addresses (the one holding {{ ctrlx_host }} is your management port - leave it alone)
+      ansible.builtin.debug:
+        var: addresses.json

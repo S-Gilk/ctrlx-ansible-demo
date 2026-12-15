@@ -1,0 +1,7 @@
+---
+# Only needed if you installed ansible-core (the apt "ansible" package already has these):
+#   ansible-galaxy collection install -r requirements.yml
+collections:
+  - name: ansible.posix
+  - name: ansible.windows
+  - name: community.windows

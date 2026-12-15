@@ -1,0 +1,6 @@
+# Credentials come from environment variables so nothing secret lands in Git:
+#   export CTRLX_USER=boschrexroth
+#   export CTRLX_PASSWORD='...'
+ctrlx_user: "{{ lookup('ansible.builtin.env', 'CTRLX_USER', default='boschrexroth') }}"
+ctrlx_password: "{{ lookup('ansible.builtin.env', 'CTRLX_PASSWORD') }}"
+ctrlx_validate_certs: false

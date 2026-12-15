@@ -1,0 +1,8 @@
+# Desired network state of CORE B ("Cell 2") - the source of truth.
+ctrlx_interfaces:
+  - name: XF11                 # <-- replace with the real name from discover.yml
+    dhcp4: false
+    ipv4_address:
+      - 10.10.2.11/24
+    gateway4: ""
+    mtu: 1500

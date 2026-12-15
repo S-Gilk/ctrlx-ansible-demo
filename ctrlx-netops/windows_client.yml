@@ -1,0 +1,9 @@
+---
+# Configure the Windows engineering PC.
+#   ansible-playbook windows_client.yml --diff
+- name: Windows engineering PC
+  hosts: windows
+  gather_facts: false
+  tasks:
+    - name: Engineering PC configuration
+      ansible.builtin.import_tasks: tasks/windows_client.yml

@@ -1,0 +1,15 @@
+# Python bytecode
+__pycache__/
+*.py[cod]
+
+# Office lock/temp files
+~$*
+
+# Ansible runtime artifacts
+*.retry
+*.log
+
+# Local secrets (credentials come from env vars / ansible-vault)
+.env
+.vault_pass*
+vault_password*

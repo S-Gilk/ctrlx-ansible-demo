@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="refresh" content="15">
+<title>ctrlX OS network compliance</title>
+<style>
+  body { font-family: system-ui, Segoe UI, sans-serif; margin: 2rem; color: #1d2430; background: #f6f7f9; }
+  h1 { margin: 0 0 .25rem; font-size: 1.6rem; }
+  .sub { color: #5b6573; margin-bottom: 1.5rem; }
+  .tiles { display: flex; gap: 1rem; margin-bottom: 1.5rem; }
+  .tile { background: #fff; border-radius: 8px; padding: 1rem 1.5rem; box-shadow: 0 1px 3px rgba(0,0,0,.08); min-width: 9rem; }
+  .tile b { display: block; font-size: 2rem; }
+  table { border-collapse: collapse; width: 100%; background: #fff; border-radius: 8px; overflow: hidden; box-shadow: 0 1px 3px rgba(0,0,0,.08); }
+  th, td { text-align: left; padding: .6rem .9rem; border-bottom: 1px solid #e6e8eb; vertical-align: top; }
+  th { background: #eef0f3; font-weight: 600; }
+  .badge { padding: .15rem .6rem; border-radius: 999px; font-weight: 600; font-size: .85rem; }
+  .COMPLIANT { background: #dff3e4; color: #17692e; }
+  .DRIFT { background: #fde2e1; color: #a1201b; }
+  .ERROR { background: #fff1d6; color: #8a5a00; }
+  code { background: #f0f1f4; padding: 0 .3rem; border-radius: 4px; }
+</style>
+</head>
+<body>
+<h1>ctrlX OS network compliance</h1>
+<div class="sub">Desired state: <code>host_vars/</code> &middot; checked {{ now(fmt='%Y-%m-%d %H:%M:%S') }}</div>
+<div class="tiles">
+  <div class="tile"><b>{{ (total | int) - (drifted | int) - (errors | int) }}/{{ total }}</b>compliant</div>
+  <div class="tile"><b style="color:#a1201b">{{ drifted }}</b>drifted</div>
+  <div class="tile"><b style="color:#8a5a00">{{ errors }}</b>errors</div>
+</div>
+<table>
+  <tr><th>Device</th><th>Address</th><th>Check</th><th>Status</th><th>Details</th></tr>
+{% for h in ctrlx_devices %}
+{% for r in hostvars[h].compliance.results | default([]) %}
+{% set status = 'ERROR' if (r.failed | default(false)) else ('DRIFT' if r.changed else 'COMPLIANT') %}
+  <tr>
+    <td>{{ h }}</td>
+    <td>{{ hostvars[h].ctrlx_host }}</td>
+    <td>Interface {{ r.item.name }}</td>
+    <td><span class="badge {{ status }}">{{ status }}</span></td>
+    <td>
+{% if status == 'ERROR' %}{{ r.msg | default('') | e }}
+{% elif status == 'DRIFT' %}{% for k, v in r.drift.items() %}<code>{{ k }}</code>: device <b>{{ v.actual }}</b>, desired <b>{{ v.desired }}</b><br>{% endfor %}
+{% else %}matches desired state{% endif %}
+    </td>
+  </tr>
+{% endfor %}
+{% endfor %}
+{% for h in other_devices %}
+{% set addr = hostvars[h].ansible_host | default('local') %}
+{% if hostvars[h].compliance_error is defined %}
+  <tr>
+    <td>{{ h }}</td><td>{{ addr }}</td><td>-</td>
+    <td><span class="badge ERROR">ERROR</span></td>
+    <td>{{ hostvars[h].compliance_error | e }}</td>
+  </tr>
+{% endif %}
+{% for c in hostvars[h].compliance_checks | default([]) %}
+{% set status = 'DRIFT' if (c.drift | bool) else 'COMPLIANT' %}
+  <tr>
+    <td>{{ h }}</td><td>{{ addr }}</td><td>{{ c.check | e }}</td>
+    <td><span class="badge {{ status }}">{{ status }}</span></td>
+    <td>{{ 'differs from desired state - run site.yml' if status == 'DRIFT' else 'matches desired state' }}</td>
+  </tr>
+{% endfor %}
+{% endfor %}
+</table>
+</body>
+</html>

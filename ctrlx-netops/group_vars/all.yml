@@ -1,0 +1,14 @@
+# The cell network: the Pi is its gateway, CORE A's configured port lives in it.
+cell_subnet: 10.10.1.0/24
+pi_cell_address: 10.10.1.1/24     # second address the Pi gets on pi_cell_iface
+pi_cell_iface: eth0               # Pi interface on the same switch as the CORE's cell port
+pi_mgmt_ip: 192.168.1.10          # <-- the Pi's own IP on the office/management network
+
+# Names for the cell devices (written to /etc/hosts on the Pi and the Windows PC).
+# Keep the IPs in line with host_vars/core_*.yml.
+cell_hosts:
+  - name: core-a.cell1
+    ip: 10.10.1.11
+
+# Only these PCs may reach the cell through the Pi (taken from the inventory).
+engineering_pcs: "{{ groups.get('windows', []) | map('extract', hostvars, 'ansible_host') | list }}"

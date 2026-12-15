@@ -1,0 +1,5 @@
+# Login for the Windows PC: the local user created by windows/Enable-AnsibleWinRM.ps1.
+ansible_user: ansible
+# Encrypt the password on the Pi and paste the output here instead of this line:
+#   ansible-vault encrypt_string --stdin-name ansible_password
+ansible_password: "{{ lookup('ansible.builtin.env', 'ENG_PC_PASSWORD') }}"

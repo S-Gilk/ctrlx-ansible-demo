@@ -1,0 +1,16 @@
+---
+# Demo helper: simulate an unauthorised manual change on CORE A
+# (MTU set to 1400 on its first managed interface). Safe: does not touch IPs.
+# Better on stage: make the same change by hand in the ctrlX web UI.
+- name: Introduce configuration drift on CORE A
+  hosts: core_a
+  gather_facts: false
+  tasks:
+    - name: Change MTU behind Ansible's back
+      ctrlx_interface:
+        host: "{{ ctrlx_host }}"
+        username: "{{ ctrlx_user }}"
+        password: "{{ ctrlx_password }}"
+        validate_certs: "{{ ctrlx_validate_certs }}"
+        name: "{{ ctrlx_interfaces[0].name }}"
+        mtu: 1400

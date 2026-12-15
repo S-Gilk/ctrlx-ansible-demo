@@ -1,0 +1,61 @@
+---
+# Windows engineering PC: reach the cell network through the Pi gateway.
+# Used by windows_client.yml and compliance.yml; check-mode safe.
+
+- name: Route {{ cell_subnet }} via the Pi gateway {{ pi_mgmt_ip }}
+  community.windows.win_route:
+    destination: "{{ cell_subnet }}"
+    gateway: "{{ pi_mgmt_ip }}"
+    metric: 1
+    state: present
+  register: r_route
+
+- name: Name the cell devices in the hosts file
+  community.windows.win_hosts:
+    state: present
+    canonical_name: "{{ item.name }}"
+    ip_address: "{{ item.ip }}"
+  loop: "{{ cell_hosts }}"
+  loop_control:
+    label: "{{ item.name }}"
+  register: r_hosts
+
+- name: Desktop shortcut to each cell device's web UI
+  ansible.windows.win_copy:
+    dest: 'C:\Users\Public\Desktop\{{ item.name }}.url'
+    content: |
+      [InternetShortcut]
+      URL=https://{{ item.name }}/
+  loop: "{{ cell_hosts }}"
+  loop_control:
+    label: "{{ item.name }}"
+  register: r_links
+
+- name: Verify the cell is reachable through the gateway (HTTPS)
+  ansible.windows.win_shell: |
+    (Test-NetConnection -ComputerName {{ item.name }} -Port 443 -WarningAction SilentlyContinue).TcpTestSucceeded
+  loop: "{{ cell_hosts }}"
+  loop_control:
+    label: "{{ item.name }}"
+  register: r_reach
+  changed_when: false
+  failed_when: false
+  when: not ansible_check_mode
+
+- name: Reachability result
+  ansible.builtin.debug:
+    msg: "{{ item.item.name }}: {{ 'reachable' if 'True' in item.stdout else 'NOT reachable' }}"
+  loop: "{{ r_reach.results | default([]) | selectattr('stdout', 'defined') | list }}"
+  loop_control:
+    label: "{{ item.item.name }}"
+
+# --- Result for the compliance report
+- name: Record compliance checks
+  ansible.builtin.set_fact:
+    compliance_checks:
+      - check: "Route {{ cell_subnet }} via {{ pi_mgmt_ip }}"
+        drift: "{{ r_route is changed }}"
+      - check: "Hosts file entries for cell devices"
+        drift: "{{ r_hosts is changed }}"
+      - check: "Desktop shortcuts to cell devices"
+        drift: "{{ r_links is changed }}"

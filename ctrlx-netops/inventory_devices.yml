@@ -1,0 +1,17 @@
+# Non-ctrlX devices. Loaded together with inventory.yml (see ansible.cfg).
+all:
+  children:
+    gateway:
+      hosts:
+        pi_gateway:
+          # Option A - Ansible runs ON the Pi (current setup):
+          ansible_connection: local
+          ansible_python_interpreter: "{{ ansible_playbook_python }}"
+          # Option B - Ansible runs in WSL/a VM on the Windows PC: delete the two
+          # lines above and manage the Pi over SSH instead:
+          # ansible_host: 192.168.1.10      # the Pi's IP (same as pi_mgmt_ip)
+          # ansible_user: pi                # your Pi user, SSH key or ansible_password
+    windows:
+      hosts:
+        eng_pc:
+          ansible_host: 192.168.1.50      # <-- IP of the Windows PC (must be an IP: also used in the Pi firewall)

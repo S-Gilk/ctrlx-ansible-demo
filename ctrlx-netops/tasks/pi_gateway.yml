@@ -1,0 +1,150 @@
+---
+# Raspberry Pi as the gateway into the cell network. Runs on the Pi itself
+# (connection local, become). Used by pi_gateway.yml and compliance.yml.
+# Every task is check-mode safe, so the same file doubles as the drift check.
+
+# --- 1. Second IP on the cell network (NetworkManager, Raspberry Pi OS Bookworm+)
+- name: Find the NetworkManager connection on {{ pi_cell_iface }}
+  ansible.builtin.command: nmcli -g GENERAL.CONNECTION device show {{ pi_cell_iface }}
+  register: pi_conn
+  changed_when: false
+  check_mode: false
+
+- name: Make sure {{ pi_cell_iface }} is managed by NetworkManager
+  ansible.builtin.assert:
+    that: pi_conn.stdout | length > 0
+    fail_msg: "{{ pi_cell_iface }} has no active NetworkManager connection - is the cable plugged in?"
+    quiet: true
+
+- name: Read addresses of connection '{{ pi_conn.stdout }}'
+  ansible.builtin.command: nmcli -g ipv4.addresses connection show "{{ pi_conn.stdout }}"
+  register: pi_addrs
+  changed_when: false
+  check_mode: false
+
+- name: Add cell gateway address {{ pi_cell_address }} (keeps the existing address/DHCP)
+  ansible.builtin.command: nmcli connection modify "{{ pi_conn.stdout }}" +ipv4.addresses {{ pi_cell_address }}
+  when:
+    - not ansible_check_mode
+    - pi_cell_address not in (pi_addrs.stdout | regex_findall('[0-9./]+'))
+  register: r_ip_apply
+
+- name: Activate the new address without dropping the link
+  ansible.builtin.command: nmcli device reapply {{ pi_cell_iface }}
+  when: r_ip_apply is changed
+
+- name: "Check: cell gateway address {{ pi_cell_address }} present"
+  ansible.builtin.debug:
+    msg: "{{ pi_cell_address }} is missing on '{{ pi_conn.stdout }}'"
+  when:
+    - ansible_check_mode
+    - pi_cell_address not in (pi_addrs.stdout | regex_findall('[0-9./]+'))
+  changed_when: true
+  register: r_ip_check
+
+# --- 2. Routing between office network and cell
+- name: Enable IPv4 forwarding
+  ansible.posix.sysctl:
+    name: net.ipv4.ip_forward
+    value: "1"
+    sysctl_file: /etc/sysctl.d/90-cell-gateway.conf
+    sysctl_set: true
+    state: present
+  register: r_fwd
+
+# Office and cell share one cable, so the Pi would tell the PC "go direct"
+# (ICMP redirect) and traffic would bypass the gateway firewall.
+- name: Stop ICMP redirects so traffic always passes the gateway
+  ansible.posix.sysctl:
+    name: "{{ item }}"
+    value: "0"
+    sysctl_file: /etc/sysctl.d/90-cell-gateway.conf
+    sysctl_set: true
+    state: present
+  loop:
+    - net.ipv4.conf.all.send_redirects
+    - net.ipv4.conf.default.send_redirects
+    - "net.ipv4.conf.{{ pi_cell_iface }}.send_redirects"
+  register: r_redirects
+
+# --- 3. Names for the cell devices
+- name: Name the cell devices in /etc/hosts
+  ansible.builtin.blockinfile:
+    path: /etc/hosts
+    marker: "# {mark} ANSIBLE MANAGED: cell devices"
+    block: |
+      {% for h in cell_hosts %}
+      {{ h.ip }} {{ h.name }}
+      {% endfor %}
+  register: r_hosts
+
+# --- 4. Firewall: only engineering PCs may enter the cell
+- name: Install nftables
+  ansible.builtin.apt:
+    name: nftables
+    state: present
+    update_cache: true
+    cache_valid_time: 86400
+  register: r_nft_pkg
+
+- name: Write cell gateway firewall policy
+  ansible.builtin.template:
+    src: templates/cell-gateway.nft.j2
+    dest: /etc/nftables-cell-gateway.nft
+    mode: "0644"
+  register: r_fw_file
+
+- name: Install firewall service
+  ansible.builtin.copy:
+    src: files/cell-gateway-firewall.service
+    dest: /etc/systemd/system/cell-gateway-firewall.service
+    mode: "0644"
+  register: r_fw_unit
+
+- name: Read the live firewall table
+  ansible.builtin.command: nft list table inet cell_gateway
+  register: r_fw_live
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: Enable firewall service at boot
+  ansible.builtin.systemd:
+    name: cell-gateway-firewall
+    enabled: true
+    daemon_reload: "{{ r_fw_unit is changed }}"
+  register: r_fw_enabled
+  # in check mode on a fresh Pi the unit does not exist yet (already flagged as drift above)
+  when: not (ansible_check_mode and r_fw_unit is changed)
+
+- name: (Re)load firewall policy
+  ansible.builtin.systemd:
+    name: cell-gateway-firewall
+    state: restarted
+  when:
+    - not ansible_check_mode
+    - r_fw_file is changed or r_fw_unit is changed or r_fw_live.rc != 0
+
+- name: "Check: firewall table is loaded"
+  ansible.builtin.debug:
+    msg: "nftables table 'inet cell_gateway' is not loaded - the cell is unprotected"
+  when:
+    - ansible_check_mode
+    - r_fw_live.rc != 0
+  changed_when: true
+  register: r_fw_check
+
+# --- Result for the compliance report
+- name: Record compliance checks
+  ansible.builtin.set_fact:
+    compliance_checks:
+      - check: "Cell gateway address {{ pi_cell_address }} on {{ pi_cell_iface }}"
+        drift: "{{ (r_ip_apply is changed) or (r_ip_check is changed) }}"
+      - check: "IPv4 forwarding on, ICMP redirects off"
+        drift: "{{ (r_fwd is changed) or (r_redirects is changed) }}"
+      - check: "/etc/hosts entries for cell devices"
+        drift: "{{ r_hosts is changed }}"
+      - check: "Firewall policy file + service"
+        drift: "{{ (r_nft_pkg is changed) or (r_fw_file is changed) or (r_fw_unit is changed) or (r_fw_enabled is changed) }}"
+      - check: "Firewall table loaded (only engineering PCs may enter the cell)"
+        drift: "{{ r_fw_live.rc != 0 }}"

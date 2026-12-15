@@ -1,0 +1,10 @@
+# Desired network state of CORE A ("Cell 1") - the source of truth.
+# Interface names: run discover.yml first and use the names it prints.
+# Do NOT list the interface that carries ctrlx_host (the module refuses anyway).
+ctrlx_interfaces:
+  - name: XF11                 # <-- replace with the real name from discover.yml
+    dhcp4: false
+    ipv4_address:
+      - 10.10.1.11/24
+    gateway4: ""
+    mtu: 1500

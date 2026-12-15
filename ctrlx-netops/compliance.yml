@@ -1,0 +1,140 @@
+---
+# Read-only compliance check for ALL devices: ctrlX COREs, the Pi gateway and
+# the Windows PC are compared with the desired state in this repo.
+# Writes reports/compliance-report.html. Never changes anything.
+#   ansible-playbook compliance.yml
+#   ansible-playbook compliance.yml -e fail_on_drift=true   (exit non-zero for CI)
+
+# ---------------------------------------------------------------- ctrlX OS
+- name: Check ctrlX OS network compliance
+  hosts: ctrlx
+  gather_facts: false
+  module_defaults:
+    ctrlx_interface:
+      host: "{{ ctrlx_host }}"
+      username: "{{ ctrlx_user }}"
+      password: "{{ ctrlx_password }}"
+      validate_certs: "{{ ctrlx_validate_certs }}"
+  tasks:
+    - name: Compare device with desired state
+      ctrlx_interface:
+        name: "{{ item.name }}"
+        dhcp4: "{{ item.dhcp4 | default(omit) }}"
+        ipv4_address: "{{ item.ipv4_address | default(omit) }}"
+        gateway4: "{{ item.gateway4 | default(omit) }}"
+        mtu: "{{ item.mtu | default(omit) }}"
+      loop: "{{ ctrlx_interfaces }}"
+      loop_control:
+        label: "{{ item.name }}"
+      check_mode: true
+      diff: true
+      ignore_errors: true
+      register: compliance
+
+    - name: Count drift and errors
+      ansible.builtin.set_fact:
+        drift_count: "{{ compliance.results | selectattr('changed', 'equalto', true) | list | length }}"
+        error_count: "{{ compliance.results | selectattr('failed', 'defined') | selectattr('failed', 'equalto', true) | list | length }}"
+        iface_count: "{{ compliance.results | length }}"
+
+# ---------------------------------------------------------------- Pi gateway
+- name: Check Raspberry Pi gateway compliance
+  hosts: gateway
+  gather_facts: false
+  become: true
+  check_mode: true
+  tasks:
+    - name: Run gateway tasks in check mode
+      block:
+        - name: Gateway configuration (check mode)
+          ansible.builtin.import_tasks: tasks/pi_gateway.yml
+      rescue:
+        - name: Record error
+          ansible.builtin.set_fact:
+            compliance_error: "{{ ansible_failed_result.msg | default('check failed') }}"
+
+    - name: Count drift and errors
+      ansible.builtin.set_fact:
+        iface_count: "{{ [compliance_checks | default([]) | length, 1] | max }}"
+        drift_count: "{{ compliance_checks | default([]) | map(attribute='drift') | map('bool') | select | list | length }}"
+        error_count: "{{ 1 if compliance_error is defined else 0 }}"
+
+# ---------------------------------------------------------------- Windows PC
+- name: Check Windows PC compliance
+  hosts: windows
+  gather_facts: false
+  check_mode: true
+  ignore_unreachable: true
+  tasks:
+    - name: Is the PC reachable?
+      ansible.windows.win_ping:
+      register: ping
+
+    - name: Run Windows tasks in check mode
+      when: ping is not unreachable
+      block:
+        - name: Engineering PC configuration (check mode)
+          ansible.builtin.import_tasks: tasks/windows_client.yml
+      rescue:
+        - name: Record error
+          ansible.builtin.set_fact:
+            compliance_error: "{{ ansible_failed_result.msg | default('check failed') }}"
+
+    - name: Record unreachable PC
+      ansible.builtin.set_fact:
+        compliance_error: "unreachable: {{ ping.msg | default('') }}"
+      when: ping is unreachable
+
+    - name: Count drift and errors
+      ansible.builtin.set_fact:
+        iface_count: "{{ [compliance_checks | default([]) | length, 1] | max }}"
+        drift_count: "{{ compliance_checks | default([]) | map(attribute='drift') | map('bool') | select | list | length }}"
+        error_count: "{{ 1 if compliance_error is defined else 0 }}"
+
+# ---------------------------------------------------------------- Report
+- name: Compliance report
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars:
+    fail_on_drift: false
+    ctrlx_devices: "{{ groups.get('ctrlx', []) }}"
+    other_devices: "{{ groups.get('gateway', []) + groups.get('windows', []) }}"
+    devices: "{{ ctrlx_devices + other_devices }}"
+    total: "{{ devices | map('extract', hostvars) | map(attribute='iface_count', default=0) | map('int') | sum }}"
+    drifted: "{{ devices | map('extract', hostvars) | map(attribute='drift_count', default=0) | map('int') | sum }}"
+    errors: "{{ devices | map('extract', hostvars) | map(attribute='error_count', default=0) | map('int') | sum }}"
+  tasks:
+    - name: Make sure the reports folder exists
+      ansible.builtin.file:
+        path: "{{ playbook_dir }}/reports"
+        state: directory
+        mode: "0755"
+
+    - name: Write HTML report
+      ansible.builtin.template:
+        src: templates/compliance_report.html.j2
+        dest: "{{ playbook_dir }}/reports/compliance-report.html"
+        mode: "0644"
+
+    - name: Summary
+      ansible.builtin.debug:
+        msg: >-
+          {{ (total | int) - (drifted | int) - (errors | int) }}/{{ total }} checks compliant,
+          {{ drifted }} drifted, {{ errors }} errors.
+          {% for h in ctrlx_devices %}{% for r in hostvars[h].compliance.results | default([]) %}
+          {% if r.failed | default(false) %}[ERROR] {{ h }} {{ r.item.name }}: {{ r.msg | default('') }}
+          {% elif r.changed %}[DRIFT] {{ h }} {{ r.item.name }}:
+          {%- for k, v in r.drift.items() %} {{ k }} {{ v.actual }} -> {{ v.desired }};{% endfor %}
+          {% endif %}{% endfor %}{% endfor %}
+          {% for h in other_devices %}
+          {% if hostvars[h].compliance_error is defined %}[ERROR] {{ h }}: {{ hostvars[h].compliance_error }}
+          {% endif %}
+          {% for c in hostvars[h].compliance_checks | default([]) if c.drift | bool %}[DRIFT] {{ h }}: {{ c.check }}
+          {% endfor %}{% endfor %}
+          Report: reports/compliance-report.html
+
+    - name: Fail the run when drift was found (for CI / scheduled checks)
+      ansible.builtin.fail:
+        msg: "Drift detected - run site.yml to remediate."
+      when: (fail_on_drift | bool) and ((drifted | int) + (errors | int)) > 0

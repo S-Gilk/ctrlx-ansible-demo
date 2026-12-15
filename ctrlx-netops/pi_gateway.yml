@@ -1,0 +1,11 @@
+---
+# Configure the Raspberry Pi as the gateway into the cell network.
+#   ansible-playbook pi_gateway.yml --diff
+#   ansible-playbook pi_gateway.yml --check --diff     (dry run)
+- name: Raspberry Pi - cell gateway
+  hosts: gateway
+  gather_facts: false
+  become: true
+  tasks:
+    - name: Gateway configuration
+      ansible.builtin.import_tasks: tasks/pi_gateway.yml
