@@ -29,7 +29,7 @@ New-ItemProperty -Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies
 
 Write-Host "`nWinRM listeners:" -ForegroundColor Cyan
 winrm enumerate winrm/config/listener
-Write-Host "`nThis PC's IPv4 addresses (put the LAN one in inventory_devices.yml):" -ForegroundColor Cyan
+Write-Host "`nThis PC's IPv4 addresses (put the LAN one in inventory.yml under eng_pc):" -ForegroundColor Cyan
 Get-NetIPAddress -AddressFamily IPv4 |
     Where-Object { $_.IPAddress -notlike '169.254.*' -and $_.IPAddress -ne '127.0.0.1' } |
     Format-Table InterfaceAlias, IPAddress -AutoSize

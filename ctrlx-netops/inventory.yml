@@ -1,5 +1,7 @@
-# ctrlX OS devices. The modules run on the Ansible controller (connection: local)
-# and talk to each device over its REST API (HTTPS).
+# All managed devices, grouped by platform.
+#   ctrlx    - ctrlX OS, managed through its REST API (modules run on the Ansible host)
+#   gateway  - Linux: the Raspberry Pi (cell gateway)
+#   windows  - Windows, managed over WinRM (connection settings: group_vars/windows.yml)
 all:
   children:
     ctrlx:
@@ -9,8 +11,23 @@ all:
       hosts:
         core_a:
           ctrlx_host: 192.168.1.1        # <-- management IP of physical CORE A
-        core_b:
-          ctrlx_host: 192.168.1.2        # <-- management IP of physical CORE B
+        # core_b:                        # disabled for now
+        #   ctrlx_host: 192.168.1.2      # <-- management IP of physical CORE B
         # Optional staging target: ctrlX CORE virtual (port-forwarding mode)
         # core_virtual:
         #   ctrlx_host: 127.0.0.1:8443
+
+    gateway:
+      hosts:
+        pi_gateway:
+          # Ansible runs ON the Pi:
+          ansible_connection: local
+          ansible_python_interpreter: "{{ ansible_playbook_python }}"
+          # If Ansible later runs elsewhere (WSL/VM), delete the two lines above and use:
+          # ansible_host: 192.168.1.10   # the Pi's IP (same as pi_mgmt_ip)
+          # ansible_user: pi
+
+    windows:
+      hosts:
+        eng_pc:
+          ansible_host: 192.168.1.50     # <-- IP of the Windows PC (must be an IP: also used in the Pi firewall)

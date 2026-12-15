@@ -8,6 +8,7 @@ __pycache__/
 # Ansible runtime artifacts
 *.retry
 *.log
+ctrlx-netops/reports/
 
 # Local secrets (credentials come from env vars / ansible-vault)
 .env

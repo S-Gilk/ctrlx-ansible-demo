@@ -9,7 +9,7 @@ Network-as-code for ctrlX CORE devices: desired interface state lives in
 | File | Purpose |
 |---|---|
 | `library/ctrlx_interface.py` | Custom module: idempotent, check mode + diff, refuses to re-IP the management port |
-| `inventory.yml` | The two COREs (set `ctrlx_host` to their management IPs) |
+| `inventory.yml` | All devices, grouped by platform: `ctrlx`, `gateway` (Pi), `windows` |
 | `host_vars/core_a.yml`, `core_b.yml` | **Source of truth**: desired interface config per device |
 | `discover.yml` | Lists interface names + addresses per device (run first) |
 | `configure.yml` | Apply desired state / remediate drift |
@@ -77,7 +77,6 @@ Windows PC ──(office network)── Raspberry Pi ──(cell 10.10.1.0/24)�
 
 | File | Purpose |
 |---|---|
-| `inventory_devices.yml` | The Pi (`gateway`) and the Windows PC (`windows`) |
 | `group_vars/all.yml` | Cell subnet, Pi addresses, device names: **set `pi_mgmt_ip`** |
 | `tasks/pi_gateway.yml` + `pi_gateway.yml` | Pi: second IP `10.10.1.1/24`, IP forwarding, no ICMP redirects, `/etc/hosts`, nftables firewall (only the Windows PC may enter the cell) |
 | `tasks/windows_client.yml` + `windows_client.yml` | Windows: route to the cell via the Pi, hosts entry `core-a.cell1`, desktop shortcut, reachability test |
@@ -90,7 +89,7 @@ Windows PC ──(office network)── Raspberry Pi ──(cell 10.10.1.0/24)�
    admin user `ansible` and prints the PC's IP.
 2. **Ansible machine**: `sudo apt install -y python3-winrm`. If you have plain ansible-core,
    also run `ansible-galaxy collection install -r requirements.yml`.
-3. `inventory_devices.yml`: set the Windows PC IP. `group_vars/all.yml`: set `pi_mgmt_ip`.
+3. `inventory.yml`: set the Windows PC IP (`eng_pc`). `group_vars/all.yml`: set `pi_mgmt_ip`.
 4. Windows password: `export ENG_PC_PASSWORD='...'`, or put a vault string in `host_vars/eng_pc.yml`.
 5. Test the connection: `ansible windows -m ansible.windows.win_ping`.
 6. Make sure the CORE's cell port is cabled to the same switch as the Pi's `eth0`.
